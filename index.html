@@ -311,6 +311,11 @@ main{padding:8px max(12px,env(safe-area-inset-right)) calc(env(safe-area-inset-b
    <p class="hint">Stars (0–5) show how much an event suits you. The app builds them on this phone from your own social media data and from your swipes. Nothing is uploaded.</p>
    <p class="hint"><b>How:</b> for each platform below, tap <b>Open export page</b>, ask for your data (JSON format), and tap <b>I asked for it</b>. When the platform says your file is ready, download it and tap <b>Load export files</b>. Zip files are fine, and you can load platforms one at a time: they add up.</p>
    <div id="soPlat" class="soplat"></div>
+   <div class="sop" id="fbBox"><div class="hd"><b>Facebook login (test users only)</b></div>
+    <div class="how">Reads the pages you like straight from Facebook, on this phone; nothing is stored except the interest levels. Works only for people added as testers to the app owner's Meta app, and only in the GitHub copy of this app.</div>
+    <label class="fld">Facebook App ID<input id="fbApp" inputmode="numeric" autocomplete="off" placeholder="e.g. 1234567890123456"></label>
+    <div class="bb"><button class="btn acc" type="button" id="fbGo">Log in with Facebook and read my likes</button></div>
+    <p class="msg" id="fbMsg" role="status"></p></div>
    <div class="btns"><label class="btn acc" style="display:inline-flex;align-items:center">Load export files…<input type="file" id="soFiles" multiple accept=".zip,.json,.csv,.js,application/zip,application/json,text/csv" hidden></label></div>
    <p class="msg" id="soMsg" role="status"></p>
    <label class="chk"><input type="checkbox" id="soLearn"><span>Learn from my swipes: swiping right on a kind of activity raises its stars, swiping left lowers them</span></label>
@@ -1047,6 +1052,48 @@ $('#soPlat').addEventListener('click',ev=>{
   else if(b.dataset.a==='unreq'){delete social.req[p];saveSocial();renderSocial()}
   else if(b.dataset.a==='del'){delete social.plats[p];saveSocial();rebuildProfile();afterProfileChange();$('#soMsg').textContent=p+' data removed from this phone.'}
 });
+// ---- Facebook login: implicit OAuth redirect, user_likes, token used once and dropped ----
+const FB_V='v25.0';
+const fbBack=()=>location.origin+location.pathname;
+$('#fbApp').value=social.fbApp||'';
+$('#fbApp').addEventListener('change',ev=>{social.fbApp=ev.target.value.trim();saveSocial()});
+$('#fbGo').addEventListener('click',()=>{
+  const id=($('#fbApp').value||'').trim();social.fbApp=id;saveSocial();
+  if(!/^\d{6,20}$/.test(id)){$('#fbMsg').textContent='Enter the App ID of your Meta app first (only digits).';return}
+  if(MODE!=='offline'){$('#fbMsg').textContent='Facebook login only works in the GitHub copy: open danteencanto.github.io/uitagenda and try there.';return}
+  const s=Math.random().toString(36).slice(2)+Date.now().toString(36);store.set('ua-fbstate',s);
+  location.href='https://www.facebook.com/'+FB_V+'/dialog/oauth?client_id='+encodeURIComponent(id)+'&redirect_uri='+encodeURIComponent(fbBack())+'&response_type=token&scope=user_likes&state='+s;
+});
+async function fbReturn(){
+  const hs=location.hash||'',qs=location.search||'';
+  if(!/access_token=|error=/.test(hs+qs))return;
+  const p=new URLSearchParams(hs.replace(/^#/,'')),q=new URLSearchParams(qs.replace(/^\?/,''));
+  history.replaceState(null,'',location.pathname);
+  const exp=store.get('ua-fbstate');store.del('ua-fbstate');
+  if(typeof showView==='function')showView('setup');
+  const msg=t=>{$('#fbMsg').textContent=t;const b=$('#fbBox');if(b)b.scrollIntoView({block:'center'})};
+  if(p.get('error')||q.get('error')){msg('Facebook login was cancelled or refused ('+(p.get('error_reason')||q.get('error_reason')||p.get('error')||q.get('error'))+').');return}
+  if(!exp||p.get('state')!==exp){msg('Facebook login could not be verified. Please try again.');return}
+  const tok=p.get('access_token');if(!tok){msg('No answer from Facebook. Please try again.');return}
+  if((p.get('granted_scopes')||'user_likes').indexOf('user_likes')<0){msg('Facebook did not share your likes. Allow "likes" when you log in.');return}
+  msg('Reading your likes from Facebook…');
+  const sig=[],names=new Map();
+  try{
+    let url='https://graph.facebook.com/'+FB_V+'/me/likes?fields=name,category,category_list&limit=100&access_token='+encodeURIComponent(tok),n=0;
+    while(url&&n<40){n++;const r=await fetch(url);const j=await r.json();
+      if(j.error){msg('Facebook said: '+(j.error.message||'error')+(j.error.code===200||j.error.code===10?' — is your account a tester of this app?':''));return}
+      for(const x of j.data||[]){const nm=fixMoji(String(x.name||'')).trim();if(nm){sig.push(nm);const k=norm(nm);if(nm.length>=5&&nm.length<=60&&!NAME_STOP.test(k)&&(/\s/.test(k)||(k.length>=8&&!CATS.some(c=>c[1].test(k)))))names.set(k,(names.get(k)||0)+1)}
+        if(x.category)sig.push(String(x.category));for(const c of x.category_list||[])if(c&&c.name)sig.push(String(c.name))}
+      url=j.paging&&j.paging.next||null;msg('Reading your likes from Facebook… '+sig.length)}
+  }catch(e){msg('Could not reach Facebook: '+e.message);return}
+  if(!sig.length){msg('Facebook returned no likes.');return}
+  const cnt={};for(const[nn,rx]of CATS)cnt[nn]=sig.reduce((a,v)=>a+(rx.test(norm(v))?1:0),0);
+  social.plats['Facebook (login)']={at:today(),items:sig.length,cnt,top:[...names.entries()].sort((a,b)=>b[1]-a[1]).slice(0,200)};saveSocial();
+  if(profile&&!ownedProfile()){msg('Likes read, but you use a profile pasted from Claude. Remove it under "Your star profile" to use your Facebook likes.');renderSocial();return}
+  rebuildProfile();afterProfileChange();
+  msg('Done: '+sig.length+' items from your Facebook likes. Your stars are updated. The login was not kept.');
+}
+setTimeout(fbReturn,0);
 $('#soLearn').addEventListener('change',ev=>{social.learn=ev.target.checked;saveSocial();if(rebuildProfile())afterProfileChange();else renderSocial()});
 $('#soAdj').addEventListener('change',ev=>{
   const s=ev.target.closest('[data-c]');if(!s)return;
