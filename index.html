@@ -1104,12 +1104,19 @@ $('#soAdj').addEventListener('change',ev=>{
 
 // ---------- setup view ----------
 ['#sP1','#sP2'].forEach((s,i)=>{$(s).innerHTML=PLATFORMS.map(p=>'<option>'+esc(p)+'</option>').join('')});
+// the usual start of a profile address per platform: the box starts with it, the user only adds the name
+const SOC_BASE={'Facebook':'https://www.facebook.com/','Instagram':'https://www.instagram.com/','TikTok':'https://www.tiktok.com/@','X / Twitter':'https://x.com/','LinkedIn':'https://www.linkedin.com/in/','Threads':'https://www.threads.net/@','Bluesky':'https://bsky.app/profile/','YouTube':'https://www.youtube.com/@','Spotify':'https://open.spotify.com/user/','Strava':'https://www.strava.com/athletes/','Pinterest':'https://www.pinterest.com/','Other':''};
+const isBase=v=>{v=String(v||'').trim();return !v||Object.values(SOC_BASE).some(b=>b&&(v===b||v===b.replace(/\/$/,'')))};
+const socVal=v=>isBase(v)?'':v;   // a box that still holds only the usual start counts as empty
+function prefill(inp,plat){if(isBase(inp.value))inp.value=SOC_BASE[plat]||''}
+[['#sP1','#sU1'],['#sP2','#sU2']].forEach(([s,u])=>$(s).addEventListener('change',()=>prefill($(u),$(s).value)));
+['#sFb','#sIg','#sU1','#sU2'].forEach(id=>$(id).addEventListener('focus',ev=>{const t=ev.target;setTimeout(()=>{try{t.setSelectionRange(t.value.length,t.value.length)}catch(e){}},0)}));
 let draftCities=null;
 function cityLabels(){if(!draftCities)return;$$('.city').forEach((el,i)=>{el.querySelector('.cur').textContent='· '+draftCities[i].name+(hasCurated(draftCities[i])?' (curated agenda)':' (live events)')})}
 function fillSetup(){
   $('#sHello').textContent=setup.first?'Setup for '+setup.first:'Set up your agenda';
-  $('#sFirst').value=setup.first||me||'';$('#sLast').value=setup.last||'';$('#sFb').value=setup.fb||'';$('#sIg').value=setup.ig||'';
-  $('#sP1').value=setup.p1||'TikTok';$('#sU1').value=setup.u1||'';$('#sP2').value=setup.p2||'LinkedIn';$('#sU2').value=setup.u2||'';
+  $('#sFirst').value=setup.first||me||'';$('#sLast').value=setup.last||'';$('#sFb').value=setup.fb||SOC_BASE.Facebook;$('#sIg').value=setup.ig||SOC_BASE.Instagram;
+  $('#sP1').value=setup.p1||'TikTok';$('#sU1').value=setup.u1||SOC_BASE[setup.p1||'TikTok']||'';$('#sP2').value=setup.p2||'LinkedIn';$('#sU2').value=setup.u2||SOC_BASE[setup.p2||'LinkedIn']||'';
   $('#sKm').value=String(setup.km||20);$('#sLiveCur').checked=!!setup.liveCur;
   draftCities=setup.cities.map(c=>Object.assign({},c));
   cityLabels();$$('.city .sug').forEach(s=>s.innerHTML='');
@@ -1151,8 +1158,8 @@ $('#sForm').addEventListener('submit',async ev=>{
     if(!pick){$('#sMsg').textContent=ok?'City "'+t+'" not found. Tap Find and pick it from the list.':'City search needs an internet connection.';return}
     draftCities[i]=pick;
   }
-  setup=Object.assign(setup,{first:$('#sFirst').value.trim().slice(0,30),last:$('#sLast').value.trim().slice(0,40),fb:cleanUrl($('#sFb').value),ig:cleanUrl($('#sIg').value),
-    p1:$('#sP1').value,u1:cleanUrl($('#sU1').value),p2:$('#sP2').value,u2:cleanUrl($('#sU2').value),km:+$('#sKm').value,liveCur:$('#sLiveCur').checked,cities:draftCities.map(c=>Object.assign({},c))});
+  setup=Object.assign(setup,{first:$('#sFirst').value.trim().slice(0,30),last:$('#sLast').value.trim().slice(0,40),fb:cleanUrl(socVal($('#sFb').value)),ig:cleanUrl(socVal($('#sIg').value)),
+    p1:$('#sP1').value,u1:cleanUrl(socVal($('#sU1').value)),p2:$('#sP2').value,u2:cleanUrl(socVal($('#sU2').value)),km:+$('#sKm').value,liveCur:$('#sLiveCur').checked,cities:draftCities.map(c=>Object.assign({},c))});
   if(norm(setup.cities[0].slug)===norm(setup.cities[1].slug)){$('#sMsg').textContent='Choose two different cities.';return}
   store.set('ua-setup',setup);
   if(setup.first&&setup.first!==me){me=setup.first;store.set(K('name'),me);compile();if(canSync){try{await db.doc('people/'+uid).set({name:me,at:new Date().toISOString()})}catch(e){}}}
