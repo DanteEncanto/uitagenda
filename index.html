@@ -103,6 +103,7 @@ h1{margin:0;font-size:22px;line-height:1.05;font-weight:800;flex:1 0 auto;min-wi
 .city .sug button{min-height:36px;border-radius:18px;border:1px solid var(--line);background:var(--chip);padding:0 12px;cursor:pointer;font-size:14px}
 .prof{font-size:14px;color:var(--ink)}.prof b{font-family:Archivo,sans-serif}
 .prof ul{margin:6px 0 0;padding-left:18px;color:var(--mute);font-size:13px}
+.soplat{display:grid;gap:8px}.sop{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:6px}.sop .hd{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.sop .hd b{font-size:15px}.sop .st{font-size:12.5px;color:var(--mute)}.sop .st.ok{color:#2a7a46;font-weight:600}.sop .st.old,.sop .st.wait{color:var(--acc);font-weight:600}.sop .how{font-size:13px;color:var(--mute)}.sop .bb{display:flex;gap:6px;flex-wrap:wrap}.sop .bb .btn,.sop .bb a.btn{min-height:36px;font-size:13.5px;display:inline-flex;align-items:center;text-decoration:none;color:inherit}.srow{display:flex;justify-content:space-between;align-items:center;gap:8px}.srow small{color:var(--mute);font-weight:400}.srow em{font-style:normal;font-size:12px;color:#1f6fd1;margin-left:4px}
 .chk{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--ink)}.chk input{width:22px;height:22px;margin-top:1px;flex:none}
 .vtools{display:grid;grid-template-columns:1fr auto;gap:8px;margin:12px 0 4px}
 .vtools input{min-height:44px;border-radius:10px;border:1px solid var(--line);padding:0 12px;font-size:16px;background:var(--card);color:var(--ink)}
@@ -305,12 +306,15 @@ main{padding:8px max(12px,env(safe-area-inset-right)) calc(env(safe-area-inset-b
   <p style="text-align:center;margin:18px 0 0"><button class="btn" id="vShowDel" type="button"></button> <button class="btn" id="vCsv" type="button">Copy list (CSV)</button></p>
   </div>
 
-  <div class="panel">
+  <div class="panel" id="starsPanel">
    <h2>Stars from your social media</h2>
-   <p class="hint">Stars (0–5) show how much an event suits you. They are built from your own social media data: download it from each platform you entered above, then load the files here (zip files are fine). The files are read on this phone only; nothing is uploaded.</p>
-   <ol id="soHow" class="hint" style="margin:0;padding-left:20px;font-size:13.5px;color:var(--mute);display:grid;gap:6px"></ol>
+   <p class="hint">Stars (0–5) show how much an event suits you. The app builds them on this phone from your own social media data and from your swipes. Nothing is uploaded.</p>
+   <p class="hint"><b>How:</b> for each platform below, tap <b>Open export page</b>, ask for your data (JSON format), and tap <b>I asked for it</b>. When the platform says your file is ready, download it and tap <b>Load export files</b>. Zip files are fine, and you can load platforms one at a time: they add up.</p>
+   <div id="soPlat" class="soplat"></div>
    <div class="btns"><label class="btn acc" style="display:inline-flex;align-items:center">Load export files…<input type="file" id="soFiles" multiple accept=".zip,.json,.csv,.js,application/zip,application/json,text/csv" hidden></label></div>
    <p class="msg" id="soMsg" role="status"></p>
+   <label class="chk"><input type="checkbox" id="soLearn"><span>Learn from my swipes: swiping right on a kind of activity raises its stars, swiping left lowers them</span></label>
+   <p class="hint" id="soLearnInfo"></p>
    <div id="soAdj" class="tlist"></div>
   </div>
 
@@ -674,7 +678,7 @@ function setMark(id,s,undoable){
   const m={s:s||'none',at:new Date().toISOString(),region:e.region,date:e.date,title:String(e.title).slice(0,200),venue:String(e.venue).slice(0,120)};
   marks[id]=m;pending[id]=m;store.set(K('marks'),marks);store.set(K('pending'),pending);
   if(undoable){lastUndo={id,prev};$('#tmsg').textContent=s==='not'?'Hidden: not interested':s==='interested'?'Marked interested':prev==='interested'?'Interest removed':prev==='not'?'Shown again':'Mark cleared';$('#toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>$('#toast').style.display='none',4000)}
-  syncNote();flush();
+  syncNote();flush();scheduleLearn();
 }
 $('#undo').addEventListener('click',()=>{if(lastUndo){setMark(lastUndo.id,lastUndo.prev,false);lastUndo=null;render()}$('#toast').style.display='none'});
 {
@@ -824,7 +828,7 @@ $('#tNone').addEventListener('click',()=>{setup.off={};for(const[n]of TYPES)setu
 const EXPORT_HOW={
  'Facebook':['https://accountscenter.facebook.com/info_and_permissions/dyi','Accounts Center → Your information and permissions → Download your information. Choose format JSON, media quality low, and select at least: Your activity across Facebook, Connections, Ads information.'],
  'Instagram':['https://accountscenter.instagram.com/info_and_permissions/dyi','Accounts Center → Download your information → Instagram. Choose format JSON and select Your Instagram activity, Connections, Ads information.'],
- 'TikTok':['https://www.tiktok.com/setting/download-your-data','Settings → Account → Download your data → format JSON.'],
+ 'TikTok':['https://www.tiktok.com/setting/download-your-data','Profile → menu → Settings and privacy → Account → Download your data → All data, format JSON → Request data. The file appears under Download data.'],
  'LinkedIn':['https://www.linkedin.com/mypreferences/d/download-my-data','Settings → Data privacy → Get a copy of your data.'],
  'X / Twitter':['https://x.com/settings/download_your_data','Settings → Your account → Download an archive of your data.'],
  'Threads':['https://accountscenter.instagram.com/info_and_permissions/dyi','Accounts Center → Download your information → Threads (JSON).'],
@@ -909,11 +913,12 @@ function signalsFrom(text,path){
   return out;
 }
 async function readExports(files,progress){
-  const sig=[],plats={},names=new Map();let nf=0;
+  const sig=[],plats={},names=new Map(),by={};let nf=0;
   const take=(text,path,fname)=>{const pl=platformOf(path,fname);const s=signalsFrom(text,path);if(!s.length)return;nf++;plats[pl]=(plats[pl]||0)+s.length;
     const nameFile=/like|page|follow|subscri|artist|group|event/i.test(path)&&!/\.js$/i.test(path);
-    for(const v of s){sig.push(v);if(!nameFile||v.length<5||v.length>60)continue;const k=norm(v);if(NAME_STOP.test(k))continue;
-      if(/\s/.test(k)||(k.length>=8&&!CATS.some(c=>c[1].test(k))))names.set(k,(names.get(k)||0)+1)}};
+    const B=by[pl]||(by[pl]={sig:[],names:new Map()});
+    for(const v of s){sig.push(v);B.sig.push(v);if(!nameFile||v.length<5||v.length>60)continue;const k=norm(v);if(NAME_STOP.test(k))continue;
+      if(/\s/.test(k)||(k.length>=8&&!CATS.some(c=>c[1].test(k)))){names.set(k,(names.get(k)||0)+1);B.names.set(k,(B.names.get(k)||0)+1)}}};
   for(const f of files){
     if(/\.zip$/i.test(f.name)||f.type==='application/zip'){
       let ents;try{ents=await zipEntries(f)}catch(e){progress('Could not open '+f.name+' (not a readable zip).');continue}
@@ -921,7 +926,7 @@ async function readExports(files,progress){
       let i=0;for(const e of want){i++;progress('Reading '+f.name+': '+i+'/'+want.length);try{take(await zipRead(f,e),e.name,f.name)}catch(x){}}
     } else if(/\.(json|csv|js)$/i.test(f.name)){progress('Reading '+f.name);take(await f.text(),f.name,f.name)}
   }
-  return{sig,plats,names,nf};
+  return{sig,plats,names,nf,by};
 }
 function buildProfile(r){
   const cnt=CATS.map(([n,rx])=>[n,r.sig.reduce((a,v)=>a+(rx.test(norm(v))?1:0),0)]);
@@ -940,30 +945,113 @@ function assemble(o){
   return{ua_profile:1,src:'social',name:setup.first||'',summary:'Built on this phone from '+Object.keys(o.plats).filter(p=>p!=='Other').join(', ')+' data ('+o.items+' items). Strongest: '+(best.join(', ')||'no clear favourites'),
     default:2,exclude_children:o.cats['Family & kids'].s===0,rules,_social:o};
 }
-function renderSocial(){
-  const want=[['Facebook',setup.fb],['Instagram',setup.ig],[setup.p1,setup.u1],[setup.p2,setup.u2]].filter(x=>x[1]&&EXPORT_HOW[x[0]]);
-  $('#soHow').innerHTML=want.length?want.map(([p])=>'<li><b>'+esc(p)+':</b> '+esc(EXPORT_HOW[p][1])+' <a href="'+esc(EXPORT_HOW[p][0])+'" target="_blank" rel="noopener">Open ↗</a></li>').join('')
-    :'<li>Enter your social media links above and tap Save setup: instructions for each platform appear here.</li>';
-  const so=profile&&profile._social;
-  if(!so){$('#soAdj').innerHTML='';return}
-  $('#soAdj').innerHTML='<p class="hint">Your interest levels (from '+so.items+' items). Adjust any level; stars update right away.</p>'+CATS.map(([n])=>{const c=so.cats[n];return '<label class="srow"><span>'+esc(n)+' <small>'+c.n+'</small></span><select data-c="'+esc(n)+'">'+[5,4,3,2,1,0].map(s=>'<option value="'+s+'"'+(s===c.s?' selected':'')+'>'+(s?'★'.repeat(s):'☆ 0')+'</option>').join('')+'</select></label>'}).join('')
-    +(so.top.length?'<p class="hint">Plus '+so.top.length+' pages/artists/groups you follow get 5★ when they appear in an event.</p>':'');
+// ---- per-platform data, manual levels and learning (all stored on this phone as ua-social) ----
+const EXPORT_WAIT={'Facebook':'often ready within hours, sometimes a few days','Instagram':'often ready within hours, sometimes a few days','Threads':'often ready within hours','TikTok':'usually ready within a few days','LinkedIn':'part of it within minutes, the full archive within about a day','X / Twitter':'can take a day or longer','YouTube':'minutes to a few days','Spotify':'can take several days','Bluesky':'right away','Strava':'a few hours','Pinterest':'can take a few days'};
+let social=store.get('ua-social')||{};
+social.plats=social.plats||{};social.adj=social.adj||{};social.req=social.req||{};if(social.learn===undefined)social.learn=true;
+if(profile&&profile._social&&!Object.keys(social.plats).length&&!profile._social.v3){ // profile loaded with the previous version: keep it as one source
+  const o=profile._social,cnt={};for(const[n]of CATS)cnt[n]=(o.cats&&o.cats[n]&&o.cats[n].n)||0;
+  social.plats['Earlier import']={at:today(),items:o.items||0,cnt,top:(o.top||[]).map(k=>[k,1])};store.set('ua-social',social)}
+const saveSocial=()=>store.set('ua-social',social);
+const myPlats=()=>{const s=setup,l=[['Facebook',s.fb],['Instagram',s.ig],[s.p1,s.u1],[s.p2,s.u2]].filter(x=>x[1]&&x[0]&&x[0]!=='Other').map(x=>x[0]);
+  for(const p of Object.keys(social.plats))if(!l.includes(p))l.push(p);return [...new Set(l)]};
+const CATRX=CATS.map(([n,,k])=>[n,k.map(norm).map(x=>/^[a-z0-9]/.test(x)?new RegExp('(^|[^a-z0-9])'+x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')):x)]);
+const catsOf=t=>CATRX.filter(([,ks])=>ks.some(k=>typeof k==='string'?t.includes(k):k.test(t))).map(c=>c[0]);
+function learnedStats(){
+  const c={},seen=new Set(),idx=new Map(allEv().map(e=>[e.id,e]));let total=0;
+  const add=(id,s,txt)=>{if(seen.has(id))return;seen.add(id);if(s!=='interested'&&s!=='not')return;total++;
+    for(const n of catsOf(norm(txt))){const x=c[n]||(c[n]={i:0,n:0});if(s==='interested')x.i++;else x.n++}};
+  for(const[id,m]of Object.entries(marks)){if(!m)continue;const e=idx.get(id);add(id,m.s,e?[e.title,e.category,e.venue,e.types].join(' | '):[m.title,m.venue].join(' | '))}
+  for(const e of data.events){const x=e.interest,k=myKey(x);if(k!=null)add(e.id,x[k],[e.title,e.category,e.venue].join(' | '))}
+  return{c,total};
 }
+// +2 / +1 / 0 / -1 / -2 from the share of right-swipes, once a kind of activity has 3 or more swipes
+function learnDelta(x){if(!x)return 0;const n=x.i+x.n;if(n<3)return 0;const r=x.i/n;
+  return r>=.75?(n>=6?2:1):r>=.6?1:r<=.2?(n>=6?-2:-1):r<=.35?-1:0}
+const ownedProfile=()=>!profile||profile.src==='social'||profile.src==='swipes';
+function rebuildProfile(){
+  if(!ownedProfile())return false;                       // a profile pasted from Claude is left alone
+  const P=Object.values(social.plats);
+  const L=social.learn?learnedStats():{c:{},total:0};
+  if(!P.length&&L.total<8){if(profile){profile=null;store.del('ua-profile');store.del('ua-profile-src')}return true}
+  if(!P.length&&activeProfile()&&!profile)return false;  // the owner's built-in profile stays until he loads his own data
+  const cnt={},names=new Map();let items=0;
+  for(const p of P){items+=p.items||0;for(const[n]of CATS)cnt[n]=(cnt[n]||0)+((p.cnt&&p.cnt[n])||0);for(const[k,v]of p.top||[])names.set(k,(names.get(k)||0)+v)}
+  const max=Math.max(1,...CATS.filter(c=>c[0]!=='Family & kids').map(c=>cnt[c[0]]||0));
+  const cats={};
+  for(const[n]of CATS){const c=cnt[n]||0,sh=c/max;
+    const base=!P.length?(n==='Family & kids'?0:2):n==='Family & kids'?(c>=3?3:0):sh>=.5?5:sh>=.25?4:sh>=.1?3:2;
+    const d=learnDelta(L.c[n]),man=social.adj[n];
+    const s=man!=null?man:Math.max(0,Math.min(5,base+d));
+    cats[n]={n:c,s,base,d:man!=null?0:d,man:man!=null,sw:L.c[n]?L.c[n].i+L.c[n].n:0}}
+  const top=[...names.entries()].sort((a,b)=>b[1]-a[1]).slice(0,150).map(x=>x[0]);
+  const plats={};for(const[k,p]of Object.entries(social.plats))plats[k]=p.items||0;
+  profile=assemble({cats,top,plats,items,files:P.length,swipes:L.total,v3:1});
+  profile.src=P.length?'social':'swipes';
+  if(!P.length)profile.summary='Learned on this phone from '+L.total+' swipes.';
+  else if(L.total&&social.learn)profile.summary+=' · tuned by '+L.total+' swipes';
+  store.set('ua-profile',profile);store.set('ua-profile-src','import');
+  return true;
+}
+let learnT=0;
+function scheduleLearn(){if(!social.learn)return;clearTimeout(learnT);learnT=setTimeout(()=>{if(rebuildProfile()){compile();renderProfile();renderSocial();render()}},1200)}
+const fmtD=s=>{if(!s)return '';const[y,m,d]=s.split('-');return +d+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m-1]+' '+y};
+const daysAgo=s=>s?Math.round((Date.now()-new Date(s+'T12:00:00'))/864e5):0;
+function renderSocial(){
+  const pl=myPlats();
+  $('#soPlat').innerHTML=pl.length?pl.map(p=>{
+    const d=social.plats[p],rq=social.req[p],how=EXPORT_HOW[p];
+    let st,cls='';
+    if(d){const age=daysAgo(d.at);st='Loaded '+fmtD(d.at)+' · '+(d.items||0).toLocaleString()+' items';cls='ok';if(age>90){st+=' · older than 3 months: ask for a fresh export';cls='old'}}
+    else if(rq){st='Asked for on '+fmtD(rq)+(EXPORT_WAIT[p]?' · '+EXPORT_WAIT[p]:'')+'. When it is ready, download it and load it below.';cls='wait'}
+    else st=how?'Not asked for yet'+(EXPORT_WAIT[p]?' · '+EXPORT_WAIT[p]:''):'This platform has no export the app can read yet.';
+    return '<div class="sop" data-p="'+esc(p)+'"><div class="hd"><b>'+esc(p)+'</b></div><div class="st '+cls+'">'+esc(st)+'</div>'
+      +(how&&!d?'<div class="how">'+esc(how[1])+'</div>':'')
+      +'<div class="bb">'+(how?'<a class="btn" href="'+esc(how[0])+'" target="_blank" rel="noopener">Open export page ↗</a>':'')
+      +(how&&!d&&!rq?'<button class="btn" type="button" data-a="req">I asked for it</button>':'')
+      +(rq&&!d?'<button class="btn" type="button" data-a="unreq">Not asked after all</button>':'')
+      +(d?'<button class="btn" type="button" data-a="del">Remove this data</button>':'')+'</div></div>'}).join('')
+    :'<p class="hint">Enter your social media links above and tap <b>Save setup</b>: a card per platform appears here.</p>';
+  $('#soLearn').checked=!!social.learn;
+  const L=social.learn?learnedStats():null;
+  $('#soLearnInfo').textContent=!social.learn?'Off: your swipes do not change your stars.':
+    (L.total?L.total+' swipes so far.':'No swipes yet.')+(L.total<8&&!Object.keys(social.plats).length?' After 8 swipes the app makes a first profile, even without social media data.':'');
+  const so=profile&&profile._social&&profile._social.v3?profile._social:null;
+  if(!so){$('#soAdj').innerHTML=profile&&!ownedProfile()?'<p class="hint">You use a profile pasted from Claude (see below). Remove it there to use your social media data and swipes instead.</p>':'';return}
+  $('#soAdj').innerHTML='<p class="hint">Your interest levels. Change any level by hand; <b>auto</b> lets your data and swipes decide again.</p>'+CATS.map(([n])=>{const c=so.cats[n];
+    const info=(c.n?c.n+' items':'')+(c.d?(c.n?' · ':'')+(c.d>0?'+':'')+c.d+' from '+c.sw+' swipes':'')+(c.man?' · set by you':'');
+    return '<label class="srow"><span>'+esc(n)+(info?' <small>'+esc(info)+'</small>':'')+'</span><select data-c="'+esc(n)+'"><option value="auto"'+(c.man?'':' selected')+'>auto ('+(c.man?'':'')+'★'.repeat(Math.max(0,Math.min(5,c.base+c.d)))+(Math.max(0,Math.min(5,c.base+c.d))?'':'0')+')</option>'+[5,4,3,2,1,0].map(s=>'<option value="'+s+'"'+(c.man&&s===c.s?' selected':'')+'>'+(s?'★'.repeat(s):'☆ 0')+'</option>').join('')+'</select></label>'}).join('')
+    +(so.top.length?'<p class="hint">Plus '+so.top.length+' pages, artists and groups you follow get 5★ when they appear in an event.</p>':'');
+}
+function afterProfileChange(){compile();renderProfile();renderSocial();syncUI();for(const c of setup.cities)store.del('ua-live:'+c.slug+':'+setup.km);refreshLive(true)}
 $('#soFiles').addEventListener('change',async ev=>{
   const files=[...ev.target.files];if(!files.length)return;
   const msg=t=>$('#soMsg').textContent=t;msg('Reading your files on this phone…');
+  if(profile&&!ownedProfile()){msg('You use a profile pasted from Claude. Remove it under "Your star profile" first, then load your files again.');ev.target.value='';return}
   try{
     const r=await readExports(files,msg);
-    if(!r.sig.length){msg('No likes, follows or interests found in these files. Check that you exported in JSON format and included activity, connections and ads information.');return}
-    profile=buildProfile(r);store.set('ua-profile',profile);store.set('ua-profile-src','import');compile();renderProfile();renderSocial();syncUI();
-    for(const c of setup.cities)store.del('ua-live:'+c.slug+':'+setup.km);refreshLive(true);
-    msg('Done: '+r.sig.length+' items from '+Object.entries(r.plats).map(([p,n])=>p+' ('+n+')').join(', ')+'. Your stars are updated. Nothing was uploaded.');
+    if(!r.sig.length){msg('No likes, follows or interests found in these files. Check that you exported in JSON format and included activity, connections and ads information.');ev.target.value='';return}
+    for(const[p,B]of Object.entries(r.by)){if(!B.sig.length)continue;
+      const cnt={};for(const[n,rx]of CATS)cnt[n]=B.sig.reduce((a,v)=>a+(rx.test(norm(v))?1:0),0);
+      social.plats[p]={at:today(),items:B.sig.length,cnt,top:[...B.names.entries()].sort((a,b)=>b[1]-a[1]).slice(0,200)};delete social.req[p]}
+    delete social.plats['Earlier import'];saveSocial();
+    if(!profile&&activeProfile())profile={src:'social'};  // owner: his own loaded data now takes over from the built-in profile
+    rebuildProfile();afterProfileChange();
+    msg('Done: '+Object.entries(r.by).filter(x=>x[1].sig.length).map(([p,B])=>p+' ('+B.sig.length+' items)').join(', ')+'. Your stars are updated. Nothing was uploaded.');
   }catch(e){msg('Could not read the files: '+e.message)}
   ev.target.value='';
 });
+$('#soPlat').addEventListener('click',ev=>{
+  const b=ev.target.closest('[data-a]');if(!b)return;const p=b.closest('[data-p]').dataset.p;
+  if(b.dataset.a==='req'){social.req[p]=today();saveSocial();renderSocial()}
+  else if(b.dataset.a==='unreq'){delete social.req[p];saveSocial();renderSocial()}
+  else if(b.dataset.a==='del'){delete social.plats[p];saveSocial();rebuildProfile();afterProfileChange();$('#soMsg').textContent=p+' data removed from this phone.'}
+});
+$('#soLearn').addEventListener('change',ev=>{social.learn=ev.target.checked;saveSocial();if(rebuildProfile())afterProfileChange();else renderSocial()});
 $('#soAdj').addEventListener('change',ev=>{
-  const s=ev.target.closest('[data-c]');if(!s||!profile||!profile._social)return;
-  profile._social.cats[s.dataset.c].s=+s.value;const keep=profile._social;profile=assemble(keep);store.set('ua-profile',profile);compile();renderProfile();syncUI();
+  const s=ev.target.closest('[data-c]');if(!s)return;
+  if(s.value==='auto')delete social.adj[s.dataset.c];else social.adj[s.dataset.c]=+s.value;
+  saveSocial();rebuildProfile();compile();renderProfile();renderSocial();syncUI();
 });
 
 // ---------- setup view ----------
@@ -1049,7 +1137,7 @@ $('#pImp').addEventListener('click',()=>{
   for(const c of setup.cities)store.del('ua-live:'+c.slug+':'+setup.km);refreshLive(true);
   $('#pMsg').textContent='Profile imported: stars updated.';syncUI();
 });
-$('#pClr').addEventListener('click',()=>{if(!profile)return;profile=null;store.del('ua-profile');store.del('ua-profile-src');compile();renderProfile();$('#pMsg').textContent='Profile removed.';renderSocial();syncUI()});
+$('#pClr').addEventListener('click',()=>{if(!profile)return;profile=null;store.del('ua-profile');store.del('ua-profile-src');rebuildProfile();compile();renderProfile();$('#pMsg').textContent='Profile removed.';renderSocial();syncUI()});
 
 // ---------- start-up ----------
 (async()=>{
@@ -1084,6 +1172,7 @@ async function load(force){
     data=pick;if(!Array.isArray(data.venues))data.venues=(seed&&seed.venues)||[];if(!data.musea)data.musea=(seed&&seed.musea)||null;store.set('ua-data',data);
     seedProfile=data.profile||null;  // owner's profile ships with the private claude.ai copy only; used only when the user is the owner
   }catch(e){$('#err').textContent='Could not load the agenda. Tap ↻ to retry.';$('#err').style.display='block'}
+  if(social.learn&&ownedProfile())rebuildProfile();
   compile();
   $('#upd').textContent=(data.updated||'').replace(/^.*updated\s*/i,'Updated ')||'';
   syncUI();cityLabels();refreshLive(!!force);
